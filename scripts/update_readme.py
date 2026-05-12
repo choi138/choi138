@@ -276,12 +276,12 @@ def total_activity(created_at: datetime) -> tuple[Counter[str], set[str]]:
 
 def render_small_record(totals: Counter[str], repos_count: int) -> list[str]:
     rows = [
-        ("total commits", totals["commits"]),
-        ("total prs", totals["prs"]),
-        ("total issues", totals["issues"]),
-        ("total repos", repos_count),
+        ("➕", "Total Commits:", totals["commits"]),
+        ("🔀", "Total PRs:", totals["prs"]),
+        ("🚩", "Total Issues:", totals["issues"]),
+        ("📦", "Contributed to:", repos_count),
     ]
-    return [f"    {label:<13} {format_number(value):>8}" for label, value in rows]
+    return [f"  {icon}  {label:<17} {format_number(value):>8}" for icon, label, value in rows]
 
 
 def render_open_source(traces: dict[str, RepoTrace]) -> list[str]:
@@ -298,14 +298,14 @@ def render_open_source(traces: dict[str, RepoTrace]) -> list[str]:
     names = [trace.name_with_owner for trace in sorted_traces]
     width = max(10, *(len(name) for name in names))
 
-    lines = []
+    lines = [""]
     for name, trace in zip(names, sorted_traces):
         prs = f"{trace.prs:,}"
         commits = f"{trace.commits:,}"
         pr_label = "PR" if trace.prs == 1 else "PRs"
         commit_label = "commit" if trace.commits == 1 else "commits"
         lines.append(
-            f"    {name:<{width}}  {prs:>4} {pr_label:<3}  {commits:>5} {commit_label}"
+            f"  -   {name:<{width}}  {prs:>3} {pr_label:<3}  {commits:>3} {commit_label}"
         )
 
     return lines
@@ -315,17 +315,10 @@ def render_readme(totals: Counter[str], repos_count: int, traces: dict[str, Repo
     small_record = "\n".join(render_small_record(totals, repos_count))
     open_source = "\n".join(render_open_source(traces))
 
-    return f"""```txt
-choi138
-  {TAGLINE}
+    return f"""{TAGLINE}
 
-
-  small record
-
+```txt
 {small_record}
-
-
-  open source traces
 
 {open_source}
 ```
