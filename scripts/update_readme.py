@@ -27,7 +27,7 @@ EXCLUDED_OWNERS = {
     if owner.strip()
 }
 EXCLUDE_USER_ORGS = os.getenv("EXCLUDE_USER_ORGS", "true").lower() not in {"0", "false", "no"}
-MERGED_ONLY = os.getenv("OSS_MERGED_ONLY", "false").lower() not in {"0", "false", "no"}
+MERGED_ONLY = os.getenv("OSS_MERGED_ONLY", "true").lower() not in {"0", "false", "no"}
 MIN_OSS_STARS = int(os.getenv("MIN_OSS_STARS", "50"))
 MAX_OSS_REPOS = int(os.getenv("MAX_OSS_REPOS", "0"))
 TAGLINE = "mostly making things. sometimes making them useful."
@@ -136,24 +136,6 @@ def github_orgs() -> set[str]:
             return orgs
 
         orgs.update(item["login"].lower() for item in items)
-        page += 1
-
-
-def owned_repo_stars() -> int:
-    stars = 0
-    page = 1
-    while True:
-        params = parse.urlencode(
-            {"type": "owner", "per_page": 100, "page": page, "sort": "full_name"}
-        )
-        repos = github_json(f"https://api.github.com/users/{USERNAME}/repos?{params}")
-        if not repos:
-            return stars
-
-        for repo in repos:
-            if not repo.get("fork"):
-                stars += int(repo.get("stargazers_count", 0))
-
         page += 1
 
 
@@ -292,9 +274,8 @@ def total_activity(created_at: datetime) -> tuple[Counter[str], set[str]]:
     return totals, repos
 
 
-def render_small_record(stars: int, totals: Counter[str], repos_count: int) -> list[str]:
+def render_small_record(totals: Counter[str], repos_count: int) -> list[str]:
     rows = [
-        ("total stars", stars),
         ("total commits", totals["commits"]),
         ("total prs", totals["prs"]),
         ("total issues", totals["issues"]),
@@ -321,20 +302,25 @@ def render_open_source(traces: dict[str, RepoTrace]) -> list[str]:
     for name, trace in zip(names, sorted_traces):
         prs = f"{trace.prs:,}"
         commits = f"{trace.commits:,}"
-        lines.append(f"    {name:<{width}} {prs:>4} PRs   {commits:>5} commits")
+        pr_label = "PR" if trace.prs == 1 else "PRs"
+        commit_label = "commit" if trace.commits == 1 else "commits"
+        lines.append(
+            f"    {name:<{width}}  {prs:>4} {pr_label:<3}  {commits:>5} {commit_label}"
+        )
 
     return lines
 
 
-def render_readme(stars: int, totals: Counter[str], repos_count: int, traces: dict[str, RepoTrace]) -> str:
-    small_record = "\n".join(render_small_record(stars, totals, repos_count))
+def render_readme(totals: Counter[str], repos_count: int, traces: dict[str, RepoTrace]) -> str:
+    small_record = "\n".join(render_small_record(totals, repos_count))
     open_source = "\n".join(render_open_source(traces))
 
-    return f"""<h1 align="center">choi138</h1>
-<p align="center"><sub>{TAGLINE}</sub></p>
+    return f"""```txt
+choi138
+  {TAGLINE}
 
-```txt
-    small record
+
+  small record
 
 {small_record}
 
@@ -351,13 +337,12 @@ def main() -> None:
     created_at = parse_github_datetime(user["created_at"])
     excluded_owners = EXCLUDED_OWNERS | github_orgs()
 
-    stars = owned_repo_stars()
     totals, contributed_repos = total_activity(created_at)
     traces = open_source_traces(created_at, excluded_owners)
     contributed_repos.update(traces)
 
     README.write_text(
-        render_readme(stars, totals, len(contributed_repos), traces),
+        render_readme(totals, len(contributed_repos), traces),
         encoding="utf-8",
     )
 
