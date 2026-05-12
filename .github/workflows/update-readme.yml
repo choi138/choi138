@@ -28,7 +28,7 @@ jobs:
           GITHUB_USERNAME: choi138
           EXCLUDED_OWNERS: choi138,silviahealth
           EXCLUDE_USER_ORGS: "true"
-          OSS_MERGED_ONLY: "true"
+          OSS_MERGED_ONLY: "false"
           MIN_OSS_STARS: "50"
           MAX_OSS_REPOS: "0"
         run: python scripts/update_readme.py

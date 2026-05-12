@@ -13,8 +13,10 @@
 
   open source traces
 
-    codex-lb                              3 PRs       6 commits
-    react-native-audio-api                3 PRs       5 commits
-    react-native-reanimated               1 PRs       7 commits
-    react-native-nitro-screen-recorder    1 PRs       1 commits
+    Soju06/codex-lb                                        5 PRs      15 commits
+    software-mansion/react-native-audio-api                3 PRs       5 commits
+    software-mansion/react-native-reanimated               2 PRs      12 commits
+    vercel/ai                                              1 PRs       6 commits
+    facebook/stylex                                        1 PRs       2 commits
+    ChristopherGabba/react-native-nitro-screen-recorder    1 PRs       1 commits
 ```

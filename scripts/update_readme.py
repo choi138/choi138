@@ -27,10 +27,11 @@ EXCLUDED_OWNERS = {
     if owner.strip()
 }
 EXCLUDE_USER_ORGS = os.getenv("EXCLUDE_USER_ORGS", "true").lower() not in {"0", "false", "no"}
-MERGED_ONLY = os.getenv("OSS_MERGED_ONLY", "true").lower() not in {"0", "false", "no"}
+MERGED_ONLY = os.getenv("OSS_MERGED_ONLY", "false").lower() not in {"0", "false", "no"}
 MIN_OSS_STARS = int(os.getenv("MIN_OSS_STARS", "50"))
 MAX_OSS_REPOS = int(os.getenv("MAX_OSS_REPOS", "0"))
 TAGLINE = "mostly making things. sometimes making them useful."
+REPO_METADATA_CACHE: dict[str, dict[str, Any] | None] = {}
 
 
 @dataclass
@@ -219,10 +220,16 @@ def pull_request_commits(pull_request_url: str) -> int:
 
 
 def repo_metadata(name_with_owner: str) -> dict[str, Any] | None:
+    if name_with_owner in REPO_METADATA_CACHE:
+        return REPO_METADATA_CACHE[name_with_owner]
+
     try:
-        return github_json(f"https://api.github.com/repos/{name_with_owner}")
+        repo = github_json(f"https://api.github.com/repos/{name_with_owner}")
     except RuntimeError:
-        return None
+        repo = None
+
+    REPO_METADATA_CACHE[name_with_owner] = repo
+    return repo
 
 
 def is_library_trace(name_with_owner: str) -> bool:
@@ -285,13 +292,6 @@ def total_activity(created_at: datetime) -> tuple[Counter[str], set[str]]:
     return totals, repos
 
 
-def display_name(name_with_owner: str, duplicate_repo_names: set[str]) -> str:
-    repo_name = name_with_owner.split("/", 1)[1]
-    if repo_name.lower() in duplicate_repo_names:
-        return name_with_owner
-    return repo_name
-
-
 def render_small_record(stars: int, totals: Counter[str], repos_count: int) -> list[str]:
     rows = [
         ("total stars", stars),
@@ -314,9 +314,7 @@ def render_open_source(traces: dict[str, RepoTrace]) -> list[str]:
     if MAX_OSS_REPOS > 0:
         sorted_traces = sorted_traces[:MAX_OSS_REPOS]
 
-    repo_name_counts = Counter(trace.name_with_owner.split("/", 1)[1].lower() for trace in sorted_traces)
-    duplicate_repo_names = {name for name, count in repo_name_counts.items() if count > 1}
-    names = [display_name(trace.name_with_owner, duplicate_repo_names) for trace in sorted_traces]
+    names = [trace.name_with_owner for trace in sorted_traces]
     width = max(10, *(len(name) for name in names))
 
     lines = []
