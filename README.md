@@ -4,11 +4,11 @@
 ```txt
     small record
 
-    stars           6
-    commits     2,999
-    prs           220
-    issues        175
-    repos          57
+    total stars          6
+    total commits    5,509
+    total prs        1,298
+    total issues       219
+    total repos        127
 
 
   open source traces

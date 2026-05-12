@@ -41,7 +41,7 @@ class RepoTrace:
 
 
 def get_token() -> str:
-    for name in ("GITHUB_TOKEN", "GH_TOKEN"):
+    for name in ("GH_STATS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
         token = os.getenv(name)
         if token:
             return token
@@ -156,103 +156,56 @@ def owned_repo_stars() -> int:
         page += 1
 
 
-CONTRIBUTIONS_QUERY = """
-query($login: String!, $from: DateTime!, $to: DateTime!) {
-  user(login: $login) {
-    contributionsCollection(from: $from, to: $to) {
-      totalCommitContributions
-      totalPullRequestContributions
-      totalIssueContributions
-      commitContributionsByRepository(maxRepositories: 100) {
-        repository { nameWithOwner }
-      }
-      pullRequestContributionsByRepository(maxRepositories: 100) {
-        repository { nameWithOwner }
-      }
-      issueContributionsByRepository(maxRepositories: 100) {
-        repository { nameWithOwner }
-      }
-    }
-  }
-}
-"""
-
-
-def yearly_windows(start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
-    windows: list[tuple[datetime, datetime]] = []
-    cursor = start
-
-    while cursor < end:
-        next_year = datetime(cursor.year + 1, 1, 1, tzinfo=timezone.utc)
-        window_end = min(end, next_year - timedelta(seconds=1))
-        windows.append((cursor, window_end))
-        cursor = next_year
-
-    return windows
-
-
-def contribution_stats(created_at: datetime) -> tuple[Counter[str], set[str]]:
-    totals: Counter[str] = Counter()
-    repos: set[str] = set()
-    now = datetime.now(timezone.utc)
-
-    for start, end in yearly_windows(created_at, now):
-        data = graphql(
-            CONTRIBUTIONS_QUERY,
-            {
-                "login": USERNAME,
-                "from": start.isoformat().replace("+00:00", "Z"),
-                "to": end.isoformat().replace("+00:00", "Z"),
-            },
-        )
-        collection = data["user"]["contributionsCollection"]
-        totals["commits"] += collection["totalCommitContributions"]
-        totals["prs"] += collection["totalPullRequestContributions"]
-        totals["issues"] += collection["totalIssueContributions"]
-
-        for key in (
-            "commitContributionsByRepository",
-            "pullRequestContributionsByRepository",
-            "issueContributionsByRepository",
-        ):
-            for item in collection[key]:
-                repos.add(item["repository"]["nameWithOwner"])
-
-    return totals, repos
-
-
-def search_issues(query: str, page: int = 1) -> dict[str, Any]:
+def search_api(endpoint: str, query: str, page: int = 1) -> dict[str, Any]:
     params = parse.urlencode(
         {
             "q": query,
             "per_page": 100,
             "page": page,
-            "sort": "created",
-            "order": "asc",
         }
     )
-    return github_json(f"https://api.github.com/search/issues?{params}")
+    return github_json(f"https://api.github.com/{endpoint}?{params}")
 
 
-def search_pr_items(start: date, end: date) -> list[dict[str, Any]]:
-    terms = [f"author:{USERNAME}", "is:pr", "is:public", f"created:{start.isoformat()}..{end.isoformat()}"]
-    if MERGED_ONLY:
-        terms.append("is:merged")
+def search_total_count(endpoint: str, query: str) -> int:
+    return int(search_api(endpoint, query, page=1)["total_count"])
 
-    query = " ".join(terms)
-    first_page = search_issues(query, page=1)
+
+def search_items(
+    endpoint: str,
+    terms: list[str],
+    date_qualifier: str,
+    start: date,
+    end: date,
+) -> list[dict[str, Any]]:
+    query = " ".join([*terms, f"{date_qualifier}:{start.isoformat()}..{end.isoformat()}"])
+    first_page = search_api(endpoint, query, page=1)
     total = int(first_page["total_count"])
 
     if total > 1000 and start < end:
         midpoint = start + timedelta(days=(end - start).days // 2)
-        return search_pr_items(start, midpoint) + search_pr_items(midpoint + timedelta(days=1), end)
+        return search_items(endpoint, terms, date_qualifier, start, midpoint) + search_items(
+            endpoint,
+            terms,
+            date_qualifier,
+            midpoint + timedelta(days=1),
+            end,
+        )
 
     items = list(first_page["items"])
     max_page = min(10, math.ceil(total / 100))
     for page in range(2, max_page + 1):
-        items.extend(search_issues(query, page=page)["items"])
+        items.extend(search_api(endpoint, query, page=page)["items"])
 
     return items
+
+
+def search_pr_items(start: date, end: date) -> list[dict[str, Any]]:
+    terms = [f"author:{USERNAME}", "is:pr", "is:public"]
+    if MERGED_ONLY:
+        terms.append("is:merged")
+
+    return search_items("search/issues", terms, "created", start, end)
 
 
 def repo_name_from_api_url(url: str) -> str:
@@ -307,6 +260,31 @@ def open_source_traces(created_at: datetime, excluded_owners: set[str]) -> dict[
     return dict(traces)
 
 
+def total_activity(created_at: datetime) -> tuple[Counter[str], set[str]]:
+    start = created_at.date()
+    end = datetime.now(timezone.utc).date()
+    totals: Counter[str] = Counter()
+    repos: set[str] = set()
+
+    totals["commits"] = search_total_count("search/commits", f"author:{USERNAME}")
+    totals["prs"] = search_total_count("search/issues", f"author:{USERNAME} is:pr")
+    totals["issues"] = search_total_count("search/issues", f"author:{USERNAME} is:issue")
+
+    for item in search_items("search/issues", [f"author:{USERNAME}", "is:pr"], "created", start, end):
+        repos.add(repo_name_from_api_url(item["repository_url"]))
+
+    for item in search_items("search/issues", [f"author:{USERNAME}", "is:issue"], "created", start, end):
+        repos.add(repo_name_from_api_url(item["repository_url"]))
+
+    for item in search_items("search/commits", [f"author:{USERNAME}"], "author-date", start, end):
+        repository = item.get("repository") or {}
+        name_with_owner = repository.get("full_name")
+        if name_with_owner:
+            repos.add(name_with_owner)
+
+    return totals, repos
+
+
 def display_name(name_with_owner: str, duplicate_repo_names: set[str]) -> str:
     repo_name = name_with_owner.split("/", 1)[1]
     if repo_name.lower() in duplicate_repo_names:
@@ -316,13 +294,13 @@ def display_name(name_with_owner: str, duplicate_repo_names: set[str]) -> str:
 
 def render_small_record(stars: int, totals: Counter[str], repos_count: int) -> list[str]:
     rows = [
-        ("stars", stars),
-        ("commits", totals["commits"]),
-        ("prs", totals["prs"]),
-        ("issues", totals["issues"]),
-        ("repos", repos_count),
+        ("total stars", stars),
+        ("total commits", totals["commits"]),
+        ("total prs", totals["prs"]),
+        ("total issues", totals["issues"]),
+        ("total repos", repos_count),
     ]
-    return [f"    {label:<8} {format_number(value):>8}" for label, value in rows]
+    return [f"    {label:<13} {format_number(value):>8}" for label, value in rows]
 
 
 def render_open_source(traces: dict[str, RepoTrace]) -> list[str]:
@@ -376,7 +354,7 @@ def main() -> None:
     excluded_owners = EXCLUDED_OWNERS | github_orgs()
 
     stars = owned_repo_stars()
-    totals, contributed_repos = contribution_stats(created_at)
+    totals, contributed_repos = total_activity(created_at)
     traces = open_source_traces(created_at, excluded_owners)
     contributed_repos.update(traces)
 
